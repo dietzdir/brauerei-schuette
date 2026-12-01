@@ -4,7 +4,7 @@ import React, { useEffect, useState, ViewTransition } from "react";
 import Image from "next/image";
 import { RentalItem } from "@/types";
 import { db } from "@/lib/firebase/config";
-import { collection, onSnapshot, query } from "firebase/firestore";
+import { collection, getDocs, query } from "firebase/firestore";
 import { useCart } from "@/lib/cart/CartContext";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,31 +18,50 @@ import {
   Sparkles,
 } from "lucide-react";
 
-export function RentalSection() {
-  const [rentals, setRentals] = useState<RentalItem[]>([]);
-  const [loading, setLoading] = useState(true);
+interface RentalSectionProps {
+  initialRentals: RentalItem[];
+  fallbackToClientFetch?: boolean;
+}
+
+export function RentalSection({ initialRentals, fallbackToClientFetch = false }: RentalSectionProps) {
+  const [clientFallbackRentals, setClientFallbackRentals] = useState<RentalItem[] | null>(null);
+  const [loading, setLoading] = useState(
+    Boolean(fallbackToClientFetch && initialRentals.length === 0)
+  );
   const { rentalItems, addRentalItem } = useCart();
 
   useEffect(() => {
-    const q = query(collection(db, "rentals"));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
+    if (!fallbackToClientFetch || initialRentals.length > 0) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadFallback = async () => {
+      try {
+        const snapshot = await getDocs(query(collection(db, "rentals")));
+        if (cancelled) return;
         const items: RentalItem[] = [];
         snapshot.forEach((docSnap) => {
           items.push({ id: docSnap.id, ...(docSnap.data() as Omit<RentalItem, "id">) });
         });
-        setRentals(items);
-        setLoading(false);
-      },
-      (error) => {
-        console.warn("Firestore rentals listener error:", error);
-        setLoading(false);
+        setClientFallbackRentals(items);
+      } catch (error) {
+        console.warn("Firestore rentals fallback fetch error:", error);
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    );
+    };
 
-    return () => unsubscribe();
-  }, []);
+    loadFallback();
+    return () => {
+      cancelled = true;
+    };
+  }, [fallbackToClientFetch, initialRentals.length]);
+
+  const rentals = clientFallbackRentals ?? initialRentals;
 
   const activeRentals = rentals.filter((r) => r.isActive !== false);
 

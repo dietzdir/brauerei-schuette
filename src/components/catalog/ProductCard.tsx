@@ -19,9 +19,10 @@ import { Hop, Plus, Minus, Check, Info, Droplets, Sparkles } from "lucide-react"
 
 interface ProductCardProps {
   product: Product;
+  isPriority?: boolean;
 }
 
-export function ProductCard({ product }: ProductCardProps) {
+export function ProductCard({ product, isPriority = false }: ProductCardProps) {
   const { addItem } = useCart();
   const availableVariants = product.variants.filter((v) => v.isActive !== false);
   const [selectedVariantType, setSelectedVariantType] = useState<string>(
@@ -69,6 +70,8 @@ export function ProductCard({ product }: ProductCardProps) {
                 src={product.image}
                 alt={product.name}
                 fill
+                loading={isPriority ? "eager" : "lazy"}
+                fetchPriority={isPriority ? "high" : "auto"}
                 className="object-cover group-hover:scale-105 transition-transform duration-300"
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
               />
@@ -82,6 +85,8 @@ export function ProductCard({ product }: ProductCardProps) {
               alt="Brauerei Schütte"
               width={160}
               height={90}
+              loading={isPriority ? "eager" : "lazy"}
+              fetchPriority={isPriority ? "high" : "auto"}
               className="object-contain max-h-16 w-auto opacity-75 group-hover:opacity-100 group-hover:scale-105 transition-[transform,opacity] duration-300 filter grayscale-[20%]"
             />
           </div>

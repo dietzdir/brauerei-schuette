@@ -1,23 +1,26 @@
-import React, { Suspense } from "react";
+import React from "react";
 import { Footer } from "@/components/layout/Footer";
 import { ProductGrid } from "@/components/catalog/ProductGrid";
 import { RentalSection } from "@/components/catalog/RentalSection";
 import { BenefitsBar } from "@/components/store/BenefitsBar";
-import { StoreStatusCard, StoreStatusCardSkeleton } from "@/components/store/StoreStatusCard";
+import { StoreStatusCard } from "@/components/store/StoreStatusCard";
 import { NavigationAndModals } from "@/components/layout/NavigationAndModals";
+import { getCachedHomeCatalog } from "@/lib/firebase/catalogServer";
 
-export default function Home() {
+export const revalidate = 60;
+
+export default async function Home() {
+  const { products, rentals, storeSettings, hasError } = await getCachedHomeCatalog();
+
   return (
     <div className="min-h-screen flex flex-col bg-background selection:bg-amber-100 selection:text-amber-900">
       {/* Header Navigation & Drawers */}
-      <NavigationAndModals />
+      <NavigationAndModals initialStoreSettings={storeSettings} />
 
       {/* Main Content Area */}
       <main className="flex-1 container mx-auto px-4 py-8 max-w-6xl space-y-8">
-        {/* Realtime Store Status Banner wrapped in Suspense for Instant Shell */}
-        <Suspense fallback={<StoreStatusCardSkeleton />}>
-          <StoreStatusCard />
-        </Suspense>
+        {/* Store Status Banner rendered immediately from SSR/ISR */}
+        <StoreStatusCard initialSettings={storeSettings} />
 
         {/* Static Benefits Bar */}
         <BenefitsBar />
@@ -32,8 +35,8 @@ export default function Home() {
               Wählen Sie Ihre Sorte und das gewünschte Gebinde aus.
             </p>
           </div>
-          <ProductGrid />
-          <RentalSection />
+          <ProductGrid initialProducts={products} fallbackToClientFetch={hasError} />
+          <RentalSection initialRentals={rentals} fallbackToClientFetch={hasError} />
         </div>
       </main>
 

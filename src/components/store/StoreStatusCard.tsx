@@ -1,41 +1,40 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Beer, Clock, AlertCircle } from "lucide-react";
 import {
-  subscribeStoreSettings,
   calculatePickupSlots,
   DEFAULT_STORE_SETTINGS,
-  PickupSlot,
+  getGermanTodayDate,
+  getGermanTodayISODate,
   getWeekdayPlural,
 } from "@/lib/openingHours";
 import { StoreSettings } from "@/types";
 
-export function StoreStatusCard() {
-  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
-  const [slots, setSlots] = useState<PickupSlot[]>([]);
+interface StoreStatusCardProps {
+  initialSettings?: StoreSettings;
+}
 
-  useEffect(() => {
-    const unsub = subscribeStoreSettings((data) => {
-      setSettings(data);
-      const computed = calculatePickupSlots(data, 4);
-      setSlots(computed);
-    });
-    return () => unsub();
-  }, []);
+export function StoreStatusCard({ initialSettings }: StoreStatusCardProps) {
+  const settings = initialSettings ?? DEFAULT_STORE_SETTINGS;
+  const slots = calculatePickupSlots(settings, 4);
 
   const nextSlot = slots[0];
   const dayPlural = getWeekdayPlural(settings.regularDayOfWeek ?? 5);
   const dayPluralCap = dayPlural.charAt(0).toUpperCase() + dayPlural.slice(1);
   const regularHoursText = `${dayPluralCap} ${settings.regularOpenTime || "14:00"} – ${settings.regularCloseTime || "19:00"} Uhr`;
 
-  const maxDate = new Date();
+  const todayISO = getGermanTodayISODate();
+  const maxDate = getGermanTodayDate();
   maxDate.setDate(maxDate.getDate() + (settings.bannerLookaheadDays ?? 14));
-  const maxDateStr = maxDate.toISOString().split("T")[0];
+  const maxDateY = maxDate.getFullYear();
+  const maxDateM = String(maxDate.getMonth() + 1).padStart(2, "0");
+  const maxDateD = String(maxDate.getDate()).padStart(2, "0");
+  const maxDateStr = `${maxDateY}-${maxDateM}-${maxDateD}`;
 
   const upcomingExceptions = (settings.exceptions || [])
-    .filter(ex => ex.date >= new Date().toISOString().split("T")[0] && ex.date <= maxDateStr)
+    .filter((ex) => ex.date >= todayISO && ex.date <= maxDateStr)
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return (
@@ -85,7 +84,8 @@ export function StoreStatusCard() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {upcomingExceptions.map((ex) => {
-              const dateObj = new Date(ex.date + "T00:00:00");
+              const [ey, em, ed] = ex.date.split("-").map(Number);
+              const dateObj = new Date(ey, em - 1, ed);
               const dayStr = dateObj.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
               const dateShort = dateObj.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
               const dateFormatted = `${dayStr}., ${dateShort}`;

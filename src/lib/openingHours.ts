@@ -1,6 +1,7 @@
 import { db } from "@/lib/firebase/config";
 import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
 import { StoreSettings, OpeningHourException } from "@/types";
+import { revalidateCatalog } from "@/app/actions/revalidateCatalog";
 
 export interface PickupSlot {
   dateStr: string; // "YYYY-MM-DD"
@@ -71,6 +72,11 @@ export function subscribeStoreSettings(
 
 export async function saveStoreSettings(settings: StoreSettings): Promise<void> {
   await setDoc(getSettingsDocRef(), settings, { merge: true });
+  try {
+    await revalidateCatalog();
+  } catch (err) {
+    console.warn("Catalog revalidation failed:", err);
+  }
 }
 
 export const GERMAN_WEEKDAYS = [
@@ -112,13 +118,22 @@ function toISODate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getGermanTodayISODate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+}
+
+export function getGermanTodayDate(now: Date = new Date()): Date {
+  const [y, m, d] = getGermanTodayISODate(now).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 /**
  * Calculates the next N available pickup slots based on regular hours and exceptions.
  */
 export function calculatePickupSlots(
   settings: StoreSettings = DEFAULT_STORE_SETTINGS,
   slotCount: number = 6,
-  fromDate: Date = new Date()
+  fromDate: Date = getGermanTodayDate()
 ): PickupSlot[] {
   const exceptionsMap = new Map<string, OpeningHourException>();
   (settings.exceptions || []).forEach((ex) => {

@@ -3,38 +3,57 @@
 import React, { useEffect, useState, ViewTransition } from "react";
 import { Product } from "@/types";
 import { db } from "@/lib/firebase/config";
-import { collection, onSnapshot, query } from "firebase/firestore";
+import { collection, getDocs, query } from "firebase/firestore";
 import { ProductCard } from "./ProductCard";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Search, Beer, GlassWater } from "lucide-react";
 
-export function ProductGrid() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+interface ProductGridProps {
+  initialProducts: Product[];
+  fallbackToClientFetch?: boolean;
+}
+
+export function ProductGrid({ initialProducts, fallbackToClientFetch = false }: ProductGridProps) {
+  const [clientFallbackProducts, setClientFallbackProducts] = useState<Product[] | null>(null);
+  const [loading, setLoading] = useState(
+    Boolean(fallbackToClientFetch && initialProducts.length === 0)
+  );
   const [categoryFilter, setCategoryFilter] = useState<"all" | "Beer" | "Lemonade">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
-    const q = query(collection(db, "products"));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
+    if (!fallbackToClientFetch || initialProducts.length > 0) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadFallback = async () => {
+      try {
+        const snapshot = await getDocs(query(collection(db, "products")));
+        if (cancelled) return;
         const prods: Product[] = [];
         snapshot.forEach((docSnap) => {
           prods.push({ id: docSnap.id, ...(docSnap.data() as Omit<Product, "id">) });
         });
-        setProducts(prods);
-        setLoading(false);
-      },
-      (error) => {
-        console.warn("Firestore products listener error:", error);
-        setLoading(false);
+        setClientFallbackProducts(prods);
+      } catch (error) {
+        console.warn("Firestore products fallback fetch error:", error);
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    );
+    };
 
-    return () => unsubscribe();
-  }, []);
+    loadFallback();
+    return () => {
+      cancelled = true;
+    };
+  }, [fallbackToClientFetch, initialProducts.length]);
+
+  const products = clientFallbackProducts ?? initialProducts;
 
   const filteredProducts = products.filter((p) => {
     // Only show active products (default is true if not set)
@@ -120,9 +139,9 @@ export function ProductGrid() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProducts.map((product) => (
+          {filteredProducts.map((product, index) => (
             <ViewTransition key={product.id}>
-              <ProductCard product={product} />
+              <ProductCard product={product} isPriority={index < 2} />
             </ViewTransition>
           ))}
         </div>

@@ -1,15 +1,30 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Sparkles, RotateCw, X } from "lucide-react";
 
+const CATALOG_STALE_MS = 5 * 60 * 1000;
+
 export function PwaUpdateManager() {
+  const router = useRouter();
+  const pathname = usePathname();
   const [initialBuildId, setInitialBuildId] = useState<string | null>(null);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const isCheckingRef = useRef(false);
+  const lastCatalogRefreshRef = useRef<number>(Date.now());
+
+  const refreshCatalogIfStale = useCallback(() => {
+    if (pathname !== "/" || !navigator.onLine) return;
+    const now = Date.now();
+    if (now - lastCatalogRefreshRef.current >= CATALOG_STALE_MS) {
+      lastCatalogRefreshRef.current = now;
+      router.refresh();
+    }
+  }, [pathname, router]);
 
   // Check version against /api/version
   const checkForUpdates = useCallback(async (currentId: string | null) => {
@@ -54,6 +69,7 @@ export function PwaUpdateManager() {
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
         checkForUpdates(initialBuildId);
+        refreshCatalogIfStale();
       }
     };
 
@@ -61,6 +77,7 @@ export function PwaUpdateManager() {
       // iOS bfcache (back-forward cache) restoration
       if (e.persisted) {
         checkForUpdates(initialBuildId);
+        refreshCatalogIfStale();
       }
     };
 
@@ -79,7 +96,7 @@ export function PwaUpdateManager() {
       window.removeEventListener("pageshow", handlePageShow);
       clearInterval(interval);
     };
-  }, [initialBuildId, checkForUpdates]);
+  }, [initialBuildId, checkForUpdates, refreshCatalogIfStale]);
 
   const handleApplyUpdate = () => {
     setIsUpdating(true);

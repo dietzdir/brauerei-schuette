@@ -32,6 +32,7 @@ import {
 import { Plus, Pencil, Trash2, Loader2, Image as ImageIcon, Sparkles, Wrench, Check } from "lucide-react";
 import { formatPrice, formatContainerType } from "@/lib/utils";
 import { toast } from "sonner";
+import { revalidateCatalog } from "@/app/actions/revalidateCatalog";
 
 const PRESET_PRODUCT_IMAGES = [
   { url: "/images/5-liter-fass.jpg", label: "5L Fass / Bierkrug", category: "Bier" },
@@ -278,11 +279,20 @@ export function CatalogManager() {
     setRentalSheetOpen(true);
   };
 
+  const triggerCatalogRevalidation = async () => {
+    try {
+      await revalidateCatalog();
+    } catch (err) {
+      console.warn("Catalog revalidation failed:", err);
+    }
+  };
+
   const confirmDeleteRental = async () => {
     if (!rentalToDelete) return;
     setIsDeleting(true);
     try {
       await deleteDoc(doc(db, "rentals", rentalToDelete.id));
+      await triggerCatalogRevalidation();
       toast.success(`Mietartikel „${rentalToDelete.name}“ wurde gelöscht.`);
       setRentalToDelete(null);
     } catch (err) {
@@ -297,6 +307,7 @@ export function CatalogManager() {
     const updated = rental.isActive === false ? true : false;
     try {
       await setDoc(doc(db, "rentals", rental.id), { ...rental, isActive: updated }, { merge: true });
+      await triggerCatalogRevalidation();
       toast.success(`Mietartikel „${rental.name}“ ist nun ${updated ? "aktiv" : "inaktiv"}.`);
     } catch (err) {
       console.error(err);
@@ -350,6 +361,7 @@ export function CatalogManager() {
       }
       const toSave = { ...editingRental, id: idToSave };
       await setDoc(doc(db, "rentals", idToSave), toSave);
+      await triggerCatalogRevalidation();
       toast.success(`Mietartikel „${toSave.name}“ erfolgreich gespeichert.`);
       setRentalSheetOpen(false);
     } catch (e) {
@@ -381,6 +393,7 @@ export function CatalogManager() {
     setIsDeleting(true);
     try {
       await deleteDoc(doc(db, "products", productToDelete.id));
+      await triggerCatalogRevalidation();
       toast.success(`Produkt „${productToDelete.name}“ wurde gelöscht.`);
       setProductToDelete(null);
     } catch (err) {
@@ -395,6 +408,7 @@ export function CatalogManager() {
     const updated = prod.isActive === false ? true : false;
     try {
       await setDoc(doc(db, "products", prod.id), { ...prod, isActive: updated }, { merge: true });
+      await triggerCatalogRevalidation();
       toast.success(`Produkt „${prod.name}“ ist nun ${updated ? "aktiv" : "inaktiv"}.`);
     } catch (err) {
       console.error(err);
@@ -451,6 +465,7 @@ export function CatalogManager() {
       
       const toSave = { ...editingProduct, id: idToSave };
       await setDoc(doc(db, "products", idToSave), toSave);
+      await triggerCatalogRevalidation();
       toast.success(`Produkt „${toSave.name}“ erfolgreich gespeichert.`);
       setSheetOpen(false);
     } catch (e) {

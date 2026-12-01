@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, ViewTransition } from "react";
-import { Order } from "@/types";
+import { Order, StoreSettings } from "@/types";
 import { useCart } from "@/lib/cart/CartContext";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { createOrderAction } from "@/app/actions/checkout";
-import { db } from "@/lib/firebase/config";
+import { auth, db } from "@/lib/firebase/config";
+import { signInAnonymously } from "firebase/auth";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import {
   Sheet,
@@ -59,7 +60,7 @@ import {
 import { formatContainerType, formatPrice } from "@/lib/utils";
 import { AuthModal } from "@/components/auth/AuthModal";
 import {
-  subscribeStoreSettings,
+  fetchStoreSettings,
   calculatePickupSlots,
   DEFAULT_STORE_SETTINGS,
   PickupSlot,
@@ -69,11 +70,12 @@ interface CartDrawerProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenOrders: () => void;
+  initialStoreSettings?: StoreSettings;
 }
 
 type CheckoutStep = "cart" | "account-choice" | "guest-form";
 
-export function CartDrawer({ open, onOpenChange, onOpenOrders }: CartDrawerProps) {
+export function CartDrawer({ open, onOpenChange, onOpenOrders, initialStoreSettings }: CartDrawerProps) {
   const {
     items,
     rentalItems,
@@ -101,22 +103,42 @@ export function CartDrawer({ open, onOpenChange, onOpenOrders }: CartDrawerProps
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   // Store Settings & Pickup Slots
-  const [storeSettings, setStoreSettings] = useState(DEFAULT_STORE_SETTINGS);
-  const [pickupSlots, setPickupSlots] = useState<PickupSlot[]>([]);
-  const [selectedPickupSlotDate, setSelectedPickupSlotDate] = useState<string>("");
+  const resolvedInitialSettings = initialStoreSettings ?? DEFAULT_STORE_SETTINGS;
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(resolvedInitialSettings);
+  const [pickupSlots, setPickupSlots] = useState<PickupSlot[]>(() =>
+    calculatePickupSlots(resolvedInitialSettings, 6)
+  );
+  const [selectedPickupSlotDate, setSelectedPickupSlotDate] = useState<string>(
+    () => calculatePickupSlots(resolvedInitialSettings, 6)[0]?.dateStr || ""
+  );
   const [confirmedPickupInfo, setConfirmedPickupInfo] = useState<string>("");
 
   useEffect(() => {
-    const unsub = subscribeStoreSettings((settings) => {
+    if (!initialStoreSettings) return;
+    setStoreSettings(initialStoreSettings);
+    const slots = calculatePickupSlots(initialStoreSettings, 6);
+    setPickupSlots(slots);
+    setSelectedPickupSlotDate((prev) =>
+      prev && slots.some((s) => s.dateStr === prev) ? prev : slots[0]?.dateStr || ""
+    );
+  }, [initialStoreSettings]);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    let cancelled = false;
+    fetchStoreSettings().then((settings) => {
+      if (cancelled) return;
       setStoreSettings(settings);
       const slots = calculatePickupSlots(settings, 6);
       setPickupSlots(slots);
-      if (slots.length > 0 && !selectedPickupSlotDate) {
-        setSelectedPickupSlotDate(slots[0].dateStr);
-      }
+      setSelectedPickupSlotDate((prev) =>
+        prev && slots.some((s) => s.dateStr === prev) ? prev : slots[0]?.dateStr || ""
+      );
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [isDrawerOpen]);
 
   // Form Fields
   const [customerName, setCustomerName] = useState(
@@ -224,16 +246,30 @@ export function CartDrawer({ open, onOpenChange, onOpenOrders }: CartDrawerProps
     setIsSubmitting(true);
     setError(null);
 
-    let idToken: string | undefined = undefined;
-    if (user) {
+    let activeUser = user || auth.currentUser;
+    if (!activeUser) {
       try {
-        idToken = await user.getIdToken();
+        await auth.authStateReady();
+        activeUser = auth.currentUser;
+        if (!activeUser) {
+          const cred = await signInAnonymously(auth);
+          activeUser = cred.user;
+        }
+      } catch (authErr) {
+        console.warn("Could not ensure anonymous auth for checkout:", authErr);
+      }
+    }
+
+    let idToken: string | undefined = undefined;
+    if (activeUser) {
+      try {
+        idToken = await activeUser.getIdToken();
       } catch (tokenErr) {
         console.warn("Could not retrieve idToken for checkout:", tokenErr);
       }
     }
 
-    const userId = user?.uid || "guest-" + Date.now();
+    const userId = activeUser?.uid || "guest-" + Date.now();
     const chosenSlot = pickupSlots.find((s) => s.dateStr === selectedPickupSlotDate) || pickupSlots[0];
     const pickupDate = chosenSlot ? chosenSlot.formattedDate : undefined;
     const pickupTime = chosenSlot ? chosenSlot.timeRange : undefined;
