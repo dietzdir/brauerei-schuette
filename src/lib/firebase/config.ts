@@ -27,6 +27,7 @@ function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
   try {
     return initializeFirestore(firebaseApp, {
       experimentalAutoDetectLongPolling: true,
+      ignoreUndefinedProperties: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
@@ -35,6 +36,7 @@ function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
     try {
       return initializeFirestore(firebaseApp, {
         experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       });
     } catch {

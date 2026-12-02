@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { query, onSnapshot, doc, setDoc, deleteDoc } from "firebase/firestore";
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { db, storage } from "@/lib/firebase/config";
-import { getProductsCollection, getRentalsCollection } from "@/lib/firebase/converters";
+import { getProductsCollection, getRentalsCollection, stripUndefined } from "@/lib/firebase/converters";
 import { Product, ProductVariant, ContainerType, RentalItem } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -306,7 +306,7 @@ export function CatalogManager() {
   const handleToggleActiveRental = async (rental: RentalItem) => {
     const updated = rental.isActive === false ? true : false;
     try {
-      await setDoc(doc(db, "rentals", rental.id), { ...rental, isActive: updated }, { merge: true });
+      await setDoc(doc(db, "rentals", rental.id), { isActive: updated }, { merge: true });
       await triggerCatalogRevalidation();
       toast.success(`Mietartikel „${rental.name}“ ist nun ${updated ? "aktiv" : "inaktiv"}.`);
     } catch (err) {
@@ -359,7 +359,7 @@ export function CatalogManager() {
       if (!idToSave) {
         idToSave = editingRental.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       }
-      const toSave = { ...editingRental, id: idToSave };
+      const toSave = stripUndefined({ ...editingRental, id: idToSave });
       await setDoc(doc(db, "rentals", idToSave), toSave);
       await triggerCatalogRevalidation();
       toast.success(`Mietartikel „${toSave.name}“ erfolgreich gespeichert.`);
@@ -407,7 +407,7 @@ export function CatalogManager() {
   const handleToggleActive = async (prod: Product) => {
     const updated = prod.isActive === false ? true : false;
     try {
-      await setDoc(doc(db, "products", prod.id), { ...prod, isActive: updated }, { merge: true });
+      await setDoc(doc(db, "products", prod.id), { isActive: updated }, { merge: true });
       await triggerCatalogRevalidation();
       toast.success(`Produkt „${prod.name}“ ist nun ${updated ? "aktiv" : "inaktiv"}.`);
     } catch (err) {
@@ -463,7 +463,7 @@ export function CatalogManager() {
         idToSave = editingProduct.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       }
       
-      const toSave = { ...editingProduct, id: idToSave };
+      const toSave = stripUndefined({ ...editingProduct, id: idToSave });
       await setDoc(doc(db, "products", idToSave), toSave);
       await triggerCatalogRevalidation();
       toast.success(`Produkt „${toSave.name}“ erfolgreich gespeichert.`);
