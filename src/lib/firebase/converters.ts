@@ -111,6 +111,7 @@ export const orderConverter: FirestoreDataConverter<Order> = {
       customerType: data.customerType || "private",
       companyName: data.companyName,
       pickupDate: data.pickupDate,
+      pickupDateISO: data.pickupDateISO,
       pickupTime: data.pickupTime,
       status: data.status || "pending",
       createdAt: data.createdAt,

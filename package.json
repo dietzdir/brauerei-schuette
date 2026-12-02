@@ -10,6 +10,7 @@
     "test:e2e": "playwright test tests/e2e.spec.ts --project=chromium",
     "test:mobile": "playwright test tests/mobile.spec.ts --project=chromium",
     "test:rental": "playwright test tests/rental.spec.ts --project=chromium",
+    "test:packliste": "playwright test tests/packliste.spec.ts --project=chromium",
     "test:all": "playwright test --project=chromium",
     "test:clean": "node scripts/cleanup_test_data.mjs"
   },

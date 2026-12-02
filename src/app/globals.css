@@ -304,3 +304,37 @@
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   Print Stylesheet: A4 Black-and-White Pick & Handout List (Packliste)
+   ========================================================================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide sonner toasts and floating overlays when printing */
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+
+  .print-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

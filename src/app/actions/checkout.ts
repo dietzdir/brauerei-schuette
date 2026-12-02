@@ -2,9 +2,11 @@
 
 import { adminDb, adminAuth } from "@/lib/firebase/admin";
 import { Timestamp } from "firebase-admin/firestore";
-import { ContainerType, Order, OrderItem, OrderRentalItem, Product, RentalItem } from "@/types";
+import { ContainerType, Order, OrderItem, OrderRentalItem, Product, RentalItem, StoreSettings } from "@/types";
 import { initialProducts, initialRentals } from "@/lib/firebase/seed";
 import { sendOrderConfirmationEmail } from "@/lib/email/emailService";
+import { calculatePickupSlots, DEFAULT_STORE_SETTINGS } from "@/lib/openingHours";
+import { isValidISODate, parsePickupDateToISO } from "@/lib/pickupGrouping";
 
 export interface CheckoutInputItem {
   productId: string;
@@ -30,6 +32,7 @@ export interface CheckoutInput {
   zipCode?: string;
   city?: string;
   pickupDate?: string;
+  pickupDateISO?: string;
   pickupTime?: string;
   items: CheckoutInputItem[];
   rentalItems?: (CheckoutInputRentalItem | string)[];
@@ -59,6 +62,7 @@ export async function createOrderAction(
       zipCode,
       city,
       pickupDate,
+      pickupDateISO,
       pickupTime,
       items,
       rentalItems: inputRentalItems,
@@ -125,6 +129,48 @@ export async function createOrderAction(
 
     if ((!items || items.length === 0) && requestedRentals.length === 0) {
       return { success: false, error: "Der Warenkorb ist leer." };
+    }
+
+    // Resolve and validate canonical pickupDateISO ("YYYY-MM-DD") against valid store slots
+    let resolvedPickupDateISO: string | undefined = undefined;
+    let resolvedPickupDateDisplay: string | undefined = pickupDate?.trim() || undefined;
+    let resolvedPickupTimeDisplay: string | undefined = pickupTime?.trim() || undefined;
+
+    if (pickupDateISO && pickupDateISO.trim()) {
+      if (!isValidISODate(pickupDateISO.trim())) {
+        return { success: false, error: "Ungültiges Datumsformat für den Abholtermin." };
+      }
+      resolvedPickupDateISO = pickupDateISO.trim();
+    } else if (resolvedPickupDateDisplay) {
+      resolvedPickupDateISO = parsePickupDateToISO(resolvedPickupDateDisplay) || undefined;
+    }
+
+    if (resolvedPickupDateISO) {
+      let serverSettings: StoreSettings = DEFAULT_STORE_SETTINGS;
+      try {
+        const settingsDoc = await adminDb.collection("storeSettings").doc("openingHours").get();
+        if (settingsDoc.exists) {
+          const raw = settingsDoc.data() as Partial<StoreSettings>;
+          serverSettings = {
+            ...DEFAULT_STORE_SETTINGS,
+            ...raw,
+            exceptions: Array.isArray(raw.exceptions) ? raw.exceptions : [],
+          };
+        }
+      } catch (settingsErr) {
+        console.warn("Could not read storeSettings during checkout slot validation:", settingsErr);
+      }
+
+      const validSlots = calculatePickupSlots(serverSettings, 12);
+      const matchedSlot = validSlots.find((s) => s.dateStr === resolvedPickupDateISO);
+      if (!matchedSlot) {
+        return {
+          success: false,
+          error: "Der gewählte Abholtermin ist nicht (mehr) verfügbar. Bitte wählen Sie einen gültigen Termin.",
+        };
+      }
+      resolvedPickupDateDisplay = matchedSlot.formattedDate;
+      resolvedPickupTimeDisplay = matchedSlot.timeRange;
     }
 
     // Server-side price, deposit and product validation
@@ -203,7 +249,7 @@ export async function createOrderAction(
     let rentalPriceTotalCents = 0;
 
     if (requestedRentals.length > 0) {
-      if (!pickupDate || !pickupDate.trim()) {
+      if (!resolvedPickupDateDisplay) {
         return {
           success: false,
           error: "Für die Reservierung von Mietartikeln muss ein gültiger Abholtermin gewählt sein.",
@@ -215,7 +261,7 @@ export async function createOrderAction(
       try {
         const existingOrdersSnapshot = await adminDb
           .collection("orders")
-          .where("pickupDate", "==", pickupDate.trim())
+          .where("pickupDate", "==", resolvedPickupDateDisplay)
           .where("status", "in", ["pending", "ready"])
           .get();
 
@@ -287,8 +333,8 @@ export async function createOrderAction(
           return {
             success: false,
             error: availableLeft > 0
-              ? `Für den gewählten Abholtermin (${pickupDate.trim()}) sind nur noch ${availableLeft} von ${totalStock} „${rentalData.name}“ verfügbar (Sie haben ${reqQty} Stück ausgewählt). Bitte reduzieren Sie die Anzahl oder wählen Sie einen anderen Termin.`
-              : `Für den gewählten Abholtermin (${pickupDate.trim()}) sind leider bereits alle „${rentalData.name}“ (${totalStock} Stück) vergeben. Bitte wählen Sie einen anderen Abholtermin oder entfernen Sie den Artikel aus dem Warenkorb.`,
+              ? `Für den gewählten Abholtermin (${resolvedPickupDateDisplay}) sind nur noch ${availableLeft} von ${totalStock} „${rentalData.name}“ verfügbar (Sie haben ${reqQty} Stück ausgewählt). Bitte reduzieren Sie die Anzahl oder wählen Sie einen anderen Termin.`
+              : `Für den gewählten Abholtermin (${resolvedPickupDateDisplay}) sind leider bereits alle „${rentalData.name}“ (${totalStock} Stück) vergeben. Bitte wählen Sie einen anderen Abholtermin oder entfernen Sie den Artikel aus dem Warenkorb.`,
           };
         }
 
@@ -328,8 +374,9 @@ export async function createOrderAction(
       city: city?.trim() || undefined,
       customerType,
       companyName: companyName?.trim() || undefined,
-      pickupDate: pickupDate?.trim() || undefined,
-      pickupTime: pickupTime?.trim() || undefined,
+      pickupDate: resolvedPickupDateDisplay,
+      pickupDateISO: resolvedPickupDateISO,
+      pickupTime: resolvedPickupTimeDisplay,
       status: "pending",
       createdAt: Timestamp.now(),
       items: validatedOrderItems,
@@ -341,13 +388,13 @@ export async function createOrderAction(
 
     // Save to Firestore via Admin SDK atomically
     try {
-      if (requestedRentals.length > 0 && pickupDate) {
+      if (requestedRentals.length > 0 && resolvedPickupDateDisplay) {
         await adminDb.runTransaction(async (transaction) => {
           // Re-query existing orders for pickupDate inside transaction to ensure atomic stock check
           const existingOrdersSnapshot = await transaction.get(
             adminDb
               .collection("orders")
-              .where("pickupDate", "==", pickupDate.trim())
+              .where("pickupDate", "==", resolvedPickupDateDisplay)
               .where("status", "in", ["pending", "ready"])
           );
 

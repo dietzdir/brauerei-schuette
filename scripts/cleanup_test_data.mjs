@@ -1,5 +1,6 @@
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -37,6 +38,7 @@ async function cleanTestData() {
     if (
       email.includes("mustermann") ||
       email.includes("example.com") ||
+      email.includes("beispiel.de") ||
       email.includes("test@") ||
       name.includes("mustermann") ||
       name.includes("testkunde") ||
@@ -62,6 +64,7 @@ async function cleanTestData() {
     if (
       email.includes("mustermann") ||
       email.includes("example.com") ||
+      email.includes("beispiel.de") ||
       name.includes("mustermann") ||
       name.includes("testkunde")
     ) {
@@ -72,6 +75,24 @@ async function cleanTestData() {
   }
 
   console.log(`Finished: Deleted ${deletedUsersCount} test user(s).`);
+
+  // Also purge any temporary test accounts in Firebase Auth (@example.com / @beispiel.de)
+  const adminAuth = getAuth(app);
+  let deletedAuthCount = 0;
+  let nextPageToken = undefined;
+  do {
+    const listResult = await adminAuth.listUsers(1000, nextPageToken);
+    for (const u of listResult.users) {
+      const em = (u.email || "").toLowerCase();
+      if (em.endsWith("@example.com") || em.endsWith("@beispiel.de")) {
+        console.log(`Deleting test Auth user: ${u.uid} (${u.email})`);
+        await adminAuth.deleteUser(u.uid);
+        deletedAuthCount++;
+      }
+    }
+    nextPageToken = listResult.pageToken;
+  } while (nextPageToken);
+  console.log(`Finished: Deleted ${deletedAuthCount} test Firebase Auth account(s).`);
   process.exit(0);
 }
 

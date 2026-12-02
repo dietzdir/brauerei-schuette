@@ -27,7 +27,7 @@ service cloud.firestore {
     // Collection: orders
     // Fields: id, userId, customerName, customerEmail, customerPhone,
     //         street, houseNumber, zipCode, city, customerType,
-    //         companyName, pickupDate, pickupTime, status, createdAt,
+    //         companyName, pickupDate, pickupDateISO, pickupTime, status, createdAt,
     //         items, rentalItems, itemsTotalCents, depositTotalCents, grandTotalCents
     //
     // Collection: settings / storeSettings
@@ -80,7 +80,7 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
         'id', 'userId', 'customerName', 'customerEmail', 'customerPhone',
         'street', 'houseNumber', 'zipCode', 'city', 'customerType',
-        'companyName', 'pickupDate', 'pickupTime', 'status', 'createdAt',
+        'companyName', 'pickupDate', 'pickupDateISO', 'pickupTime', 'status', 'createdAt',
         'items', 'rentalItems', 'itemsTotalCents', 'depositTotalCents', 'grandTotalCents'
       ]);
     }

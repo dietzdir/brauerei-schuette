@@ -249,6 +249,23 @@ export function generateOrderConfirmationHtml(order: Order): string {
   </html>`;
 }
 
+const SUPPRESSED_TEST_EMAIL_PATTERNS = [
+  /@example\.(com|org|net)$/i,
+  /@beispiel\.de$/i,
+  /\.test$/i,
+  /\.invalid$/i,
+  /\.localhost$/i,
+  /@localhost$/i,
+];
+
+export function isSuppressedRecipientEmail(email: string): boolean {
+  if (process.env.DISABLE_EMAILS === "true") {
+    return true;
+  }
+  const normalized = email.trim().toLowerCase();
+  return SUPPRESSED_TEST_EMAIL_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
 export async function sendOrderConfirmationEmail(order: Order): Promise<EmailSendResult> {
   const email = order.customerEmail;
   if (!email) {
@@ -256,6 +273,21 @@ export async function sendOrderConfirmationEmail(order: Order): Promise<EmailSen
   }
 
   const htmlContent = generateOrderConfirmationHtml(order);
+
+  // Hard safety guard: never dispatch live emails for test addresses or when DISABLE_EMAILS=true
+  if (isSuppressedRecipientEmail(email)) {
+    console.log("=================================================");
+    console.log(`[E-MAIL SCHUTZSPERRE] Testadresse / DISABLE_EMAILS aktiv – kein Versand über Resend.`);
+    console.log(`Empfänger: ${email}`);
+    console.log(`Betreff: Bestellbestätigung #${order.id.slice(0, 8).toUpperCase()} - Brauerei Schütte`);
+    console.log(`Kunde: ${order.customerName} (${order.customerPhone || "Keine Tel."})`);
+    console.log(`Gesamtsumme: ${formatPrice(order.grandTotalCents || 0)}`);
+    console.log("=================================================");
+    return {
+      success: true,
+      previewText: `Bestellbestätigung an ${email} im Test-/Simulationsmodus unterdrückt.`,
+    };
+  }
 
   // If RESEND_API_KEY is configured, send live email
   if (process.env.RESEND_API_KEY) {

@@ -272,6 +272,7 @@ export function CartDrawer({ open, onOpenChange, onOpenOrders, initialStoreSetti
     const userId = activeUser?.uid || "guest-" + Date.now();
     const chosenSlot = pickupSlots.find((s) => s.dateStr === selectedPickupSlotDate) || pickupSlots[0];
     const pickupDate = chosenSlot ? chosenSlot.formattedDate : undefined;
+    const pickupDateISO = chosenSlot ? chosenSlot.dateStr : undefined;
     const pickupTime = chosenSlot ? chosenSlot.timeRange : undefined;
     const pickupDisplay = chosenSlot ? `${chosenSlot.formattedDate} (${chosenSlot.timeRange})` : "";
 
@@ -289,6 +290,7 @@ export function CartDrawer({ open, onOpenChange, onOpenOrders, initialStoreSetti
         zipCode: zipCode.trim() || undefined,
         city: city.trim() || undefined,
         pickupDate,
+        pickupDateISO,
         pickupTime,
         items: items.map((i) => ({
           productId: i.productId,
@@ -322,6 +324,7 @@ export function CartDrawer({ open, onOpenChange, onOpenOrders, initialStoreSetti
             customerType,
             companyName: customerType === "business" ? companyName.trim() : undefined,
             pickupDate,
+            pickupDateISO,
             pickupTime,
             status: "pending",
             createdAt: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0, millis: Date.now() } as any,

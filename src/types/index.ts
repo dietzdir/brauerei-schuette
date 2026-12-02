@@ -111,6 +111,7 @@ export interface Order {
   customerType: "business" | "private";
   companyName?: string;
   pickupDate?: string; // formatted e.g. "Fr., 24.10.2025" or ISO string
+  pickupDateISO?: string; // canonical "YYYY-MM-DD" for grouping and sorting
   pickupTime?: string; // e.g. "14:00 - 19:00 Uhr"
   status: "pending" | "ready" | "completed";
   createdAt: any;
