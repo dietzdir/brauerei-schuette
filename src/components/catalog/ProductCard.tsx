@@ -296,7 +296,7 @@ export function ProductCard({ product, isPriority = false }: ProductCardProps) {
                 const rawIngredients = product.ingredients?.trim() || (isBeer
                   ? "Brauwasser, Gerstenmalz, Hopfen, Hefe."
                   : "Wasser, Zucker, Kohlensäure, natürliches Aroma, Säuerungsmittel.");
-                const allergenRegex = /(Gerstenmalz|Weizenmalz|Roggenmalz|Dinkelmalz|Hafermalz|Gluten|Sulfite|Hefe)/gi;
+                const allergenRegex = /(Gerstenmalz|Weizenmalz|Roggenmalz|Dinkelmalz|Hafermalz|Hafer|Gluten|Sulfite|Hefe)/gi;
                 const parts = rawIngredients.split(allergenRegex);
                 return parts.map((part, i) =>
                   allergenRegex.test(part) ? (
