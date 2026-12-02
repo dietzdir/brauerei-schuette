@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
 import { 
   User, 
   onAuthStateChanged, 
@@ -28,10 +28,12 @@ interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  isAdmin: boolean;
   linkAccount: (credential: AuthCredential) => Promise<User>;
   linkWithEmailPassword: (email: string, pass: string) => Promise<User>;
   loginWithEmailPassword: (email: string, pass: string) => Promise<User>;
-  loginWithGoogle: () => Promise<User>;
+  loginWithGoogle: (options?: { selectAccount?: boolean }) => Promise<User>;
+  ensureAdminSessionCookie: (targetUser?: User) => Promise<boolean>;
   deleteAccount: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   registerWithEmailPassword: (email: string, pass: string, customerType?: "business" | "private", companyName?: string, displayName?: string, phoneNumber?: string, street?: string, houseNumber?: string, zipCode?: string, city?: string) => Promise<User>;
@@ -77,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Fetch or sync user profile in Firestore
   const syncProfile = async (currentUser: User) => {
@@ -131,32 +134,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const syncSessionCookie = async (currentUser: User): Promise<boolean> => {
+  const syncSessionCookie = useCallback(async (currentUser: User, forceRefresh = false): Promise<boolean> => {
     try {
-      // Only mint session cookies for non-anonymous users to save backend calls,
-      // as anonymous users will never be admins.
-      if (currentUser.isAnonymous) return false;
-      const idToken = await currentUser.getIdToken(true);
+      // Only mint session cookies for non-anonymous admins to avoid unnecessary backend calls
+      if (currentUser.isAnonymous) {
+        setIsAdmin(false);
+        return false;
+      }
+      const tokenResult = await currentUser.getIdTokenResult(forceRefresh);
+      const adminFlag = tokenResult.claims.admin === true;
+      setIsAdmin(adminFlag);
+      if (!adminFlag) {
+        return false;
+      }
       const res = await fetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken })
+        body: JSON.stringify({ idToken: tokenResult.token })
       });
       return res.ok;
     } catch (e) {
       console.error("Failed to sync session cookie", e);
       return false;
     }
-  };
+  }, []);
+
+  const ensureAdminSessionCookie = useCallback(async (targetUser?: User): Promise<boolean> => {
+    const activeUser = targetUser ?? auth.currentUser;
+    if (!activeUser || activeUser.isAnonymous) {
+      setIsAdmin(false);
+      return false;
+    }
+    return await syncSessionCookie(activeUser, true);
+  }, [syncSessionCookie]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (currentUser) {
         setUser(currentUser);
         await syncProfile(currentUser);
-        await syncSessionCookie(currentUser);
+        await syncSessionCookie(currentUser, false);
         setLoading(false);
       } else {
+        setIsAdmin(false);
         // Automatically sign in anonymously if unauthenticated
         try {
           await signInAnonymously(auth);
@@ -189,7 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const userCredential = await signInWithEmailAndPassword(auth, email, pass);
     setUser(userCredential.user);
     await syncProfile(userCredential.user);
-    await syncSessionCookie(userCredential.user);
+    await syncSessionCookie(userCredential.user, true);
     return userCredential.user;
   };
 
@@ -266,11 +286,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     setUser(userCredential.user);
+    await syncSessionCookie(userCredential.user, true);
     return userCredential.user;
   };
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (options?: { selectAccount?: boolean }) => {
     const provider = new GoogleAuthProvider();
+    if (options?.selectAccount) {
+      provider.setCustomParameters({ prompt: "select_account" });
+    }
     return handleSocialLogin(provider);
   };
 
@@ -305,6 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    setIsAdmin(false);
     setProfile(null);
     setUser(null);
 
@@ -377,6 +402,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     // Clear local state FIRST to prevent stale profile data from leaking
     // into onAuthStateChanged handlers (which fire across all tabs).
+    setIsAdmin(false);
     setProfile(null);
     setUser(null);
     if (typeof window !== "undefined") {
@@ -417,10 +443,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         profile,
         loading,
+        isAdmin,
         linkAccount,
         linkWithEmailPassword,
         loginWithEmailPassword,
         loginWithGoogle,
+        ensureAdminSessionCookie,
         deleteAccount,
         resetPassword,
         registerWithEmailPassword,

@@ -21,11 +21,15 @@ export async function POST(request: Request) {
     const expiresInMs = 60 * 60 * 24 * 5 * 1000; // 5 days in ms
     const sessionCookie = await adminAuth.createSessionCookie(idToken, { expiresIn: expiresInMs });
 
+    const isHttps =
+      request.url.startsWith("https://") ||
+      request.headers.get("x-forwarded-proto") === "https";
+
     const response = NextResponse.json({ success: true });
     response.cookies.set("session", sessionCookie, {
       maxAge: expiresInMs / 1000,
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: process.env.NODE_ENV === "production" && isHttps,
       path: "/",
       sameSite: "lax",
     });

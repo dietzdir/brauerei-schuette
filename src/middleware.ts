@@ -2,21 +2,30 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify, importX509, decodeProtectedHeader } from 'jose';
 
-const GOOGLE_CERTS_URL =
+const SESSION_COOKIE_CERTS_URL =
+  'https://www.googleapis.com/identitytoolkit/v3/relyingparty/publicKeys';
+const ID_TOKEN_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 let cachedCerts: Record<string, string> | null = null;
 let certsFetchedAt = 0;
 
-async function getGoogleCerts() {
+async function getGoogleCerts(forceRefresh = false): Promise<Record<string, string>> {
   const now = Date.now();
-  // Refresh cache every hour
-  if (!cachedCerts || now - certsFetchedAt > 3600 * 1000) {
-    const res = await fetch(GOOGLE_CERTS_URL);
-    cachedCerts = await res.json();
+  // Refresh cache every hour or when an unknown kid is encountered
+  if (forceRefresh || !cachedCerts || now - certsFetchedAt > 3600 * 1000) {
+    const [sessionRes, idTokenRes] = await Promise.all([
+      fetch(SESSION_COOKIE_CERTS_URL),
+      fetch(ID_TOKEN_CERTS_URL),
+    ]);
+    const [sessionCerts, idTokenCerts] = await Promise.all([
+      sessionRes.ok ? sessionRes.json() : {},
+      idTokenRes.ok ? idTokenRes.json() : {},
+    ]);
+    cachedCerts = { ...sessionCerts, ...idTokenCerts };
     certsFetchedAt = now;
   }
-  return cachedCerts;
+  return cachedCerts!;
 }
 
 export async function middleware(request: NextRequest) {
@@ -32,8 +41,12 @@ export async function middleware(request: NextRequest) {
       const kid = header.kid;
       if (!kid) throw new Error("No kid found in JWT header");
 
-      const certs = await getGoogleCerts();
-      const cert = certs![kid];
+      let certs = await getGoogleCerts(false);
+      let cert = certs[kid];
+      if (!cert) {
+        certs = await getGoogleCerts(true);
+        cert = certs[kid];
+      }
       if (!cert) throw new Error("Public cert not found for kid");
 
       const publicKey = await importX509(cert, 'RS256');

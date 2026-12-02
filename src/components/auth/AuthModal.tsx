@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { UserCheck, Hop, AlertCircle, LogOut } from "lucide-react";
+import { UserCheck, Hop, AlertCircle, LogOut, ShieldCheck } from "lucide-react";
 
 interface AuthModalProps {
   open: boolean;
@@ -33,12 +33,14 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
   const {
     user,
     profile,
+    isAdmin,
     logout,
     linkWithEmailPassword,
     loginWithEmailPassword,
     resetPassword,
     registerWithEmailPassword,
     loginWithGoogle,
+    ensureAdminSessionCookie,
     deleteAccount,
     updateProfileData,
   } = useAuth();
@@ -227,6 +229,24 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
     clearCart();
     await logout();
     onOpenChange(false);
+  };
+
+  const handleOpenAdminDashboard = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const ok = await ensureAdminSessionCookie();
+      if (ok) {
+        onOpenChange(false);
+        window.location.assign("/admin");
+      } else {
+        setError("Admin-Sitzung konnte nicht hergestellt werden.");
+      }
+    } catch {
+      setError("Admin-Sitzung konnte nicht hergestellt werden.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleGoogleLogin = async () => {
@@ -546,14 +566,27 @@ export function AuthModal({ open, onOpenChange }: AuthModalProps) {
             </div>
 
             {!isEditingProfile && (
-              <Button
-                variant="outline"
-                className="w-full rounded-none"
-                onClick={handleLogout}
-              >
-                <LogOut className="size-4 mr-2" />
-                Abmelden
-              </Button>
+              <div className="space-y-2">
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    className="w-full rounded-none bg-primary hover:bg-primary/90 text-primary-foreground font-bold uppercase tracking-wider text-xs h-10 cursor-pointer"
+                    onClick={handleOpenAdminDashboard}
+                    disabled={loading}
+                  >
+                    <ShieldCheck className="size-4 mr-2" aria-hidden="true" />
+                    Admin-Dashboard öffnen
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="w-full rounded-none"
+                  onClick={handleLogout}
+                >
+                  <LogOut className="size-4 mr-2" />
+                  Abmelden
+                </Button>
+              </div>
             )}
           </div>
         ) : (
